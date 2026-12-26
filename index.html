@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juramid klinika — Navbatga yozilish</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0b101b; color: #fff; display: flex; justify-content: center; padding: 24px 16px 40px; min-height: 100vh; }
+    .container { width: 100%; max-width: 420px; }
+    h1 { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+    .subtitle { font-size: 15px; color: #9aa5b4; margin-bottom: 20px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab { flex: 1; padding: 10px 8px; background: #161d2d; border: 1px solid #263147; border-radius: 10px; color: #9aa5b4; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .tab.active { background: #22304a; border-color: #4f8cff; color: #fff; }
+    .slots { display: flex; flex-direction: column; gap: 10px; }
+    .slot-btn { width: 100%; padding: 16px; background: #161d2d; border: 1px solid #28334a; border-radius: 12px; color: #fff; text-align: center; cursor: pointer; }
+    .slot-btn:hover:not(.booked) { background: #1f2a40; border-color: #4f8cff; }
+    .slot-num { font-size: 13px; color: #9aa5b4; margin-bottom: 2px; }
+    .slot-time { font-size: 17px; font-weight: 600; margin-bottom: 3px; }
+    .slot-status { font-size: 13px; color: #5eead4; }
+    .slot-btn.booked { background: #121722; border-color: #1e2636; color: #5a6578; cursor: not-allowed; }
+    .slot-btn.booked .slot-time { text-decoration: line-through; }
+    .slot-btn.booked .slot-status { color: #6b7280; }
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.72); justify-content: center; align-items: center; padding: 16px; z-index: 100; }
+    .modal-bg.open { display: flex; }
+    .modal { width: 100%; max-width: 380px; background: #141b29; border: 1px solid #2a354d; border-radius: 16px; padding: 20px; }
+    .modal h2 { font-size: 20px; margin-bottom: 6px; }
+    .modal p { font-size: 14px; color: #9aa5b4; margin-bottom: 16px; }
+    .modal label { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 6px; }
+    .modal input, .modal textarea { width: 100%; padding: 12px; background: #0b101b; border: 1px solid #2c3852; border-radius: 10px; color: #fff; font-size: 15px; margin-bottom: 14px; outline: none; }
+    .modal-actions { display: flex; gap: 10px; }
+    .btn-cancel, .btn-save { flex: 1; padding: 12px; border-radius: 10px; font-size: 15px; font-weight: 600; border: none; cursor: pointer; }
+    .btn-cancel { background: #232c3f; color: #cbd5e1; }
+    .btn-save { background: #2563eb; color: #fff; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Juramid klinika</h1>
+    <div class="subtitle">Qabulga yozilish uchun kun va navbatni tanlang</div>
+    <div class="tabs" id="dayTabs"></div>
+    <div class="slots" id="slotsList"></div>
+  </div>
+
+  <div class="modal-bg" id="modalBg">
+    <div class="modal">
+      <h2>Navbatga yozilish</h2>
+      <p id="selectedInfo"></p>
+      <label for="patientName">Ismingiz (majburiy)</label>
+      <input type="text" id="patientName" placeholder="Masalan: Jasur Karimov" />
+      <label for="patientNote">Izoh yoki telefon raqam</label>
+      <textarea id="patientNote" rows="2" placeholder="+998 90 123 45 67"></textarea>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeModal()">Bekor qilish</button>
+        <button class="btn-save" onclick="saveBooking()">Yozilish</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const days = ["28-dekabr", "29-dekabr", "30-dekabr"];
+    const slots = [
+      { num: 1, time: "09:00 — 09:30" },
+      { num: 2, time: "09:30 — 10:00" },
+      { num: 3, time: "10:00 — 10:30" },
+      { num: 4, time: "10:30 — 11:00" },
+      { num: 5, time: "11:00 — 11:30" },
+      { num: 6, time: "11:30 — 12:00" },
+      { num: 7, time: "12:00 — 12:30" },
+      { num: 8, time: "12:30 — 13:00" }
+    ];
+
+    let activeDay = days[0];
+    let selectedSlot = null;
+    let bookings = JSON.parse(localStorage.getItem("juramid_bookings_v2") || "{}");
+
+    const tabsEl = document.getElementById("dayTabs");
+    const slotsEl = document.getElementById("slotsList");
+    const modalBg = document.getElementById("modalBg");
+    const selectedInfo = document.getElementById("selectedInfo");
+    const patientName = document.getElementById("patientName");
+    const patientNote = document.getElementById("patientNote");
+
+    function renderTabs() {
+      tabsEl.innerHTML = "";
+      days.forEach(day => {
+        const btn = document.createElement("button");
+        btn.className = "tab" + (day === activeDay ? " active" : "");
+        btn.textContent = day;
+        btn.onclick = () => { activeDay = day; renderTabs(); renderSlots(); };
+        tabsEl.appendChild(btn);
+      });
+    }
+
+    function renderSlots() {
+      slotsEl.innerHTML = "";
+      slots.forEach(slot => {
+        const key = `${activeDay}_${slot.num}`;
+        const bookedData = bookings[key];
+        const btn = document.createElement("button");
+        btn.className = "slot-btn" + (bookedData ? " booked" : "");
+        btn.disabled = Boolean(bookedData);
+        btn.innerHTML = `
+          <div class="slot-num">${slot.num}-navbat</div>
+          <div class="slot-time">${slot.time}</div>
+          <div class="slot-status">${bookedData ? "Band" : "Bo‘sh"}</div>
+        `;
+        if (!bookedData) btn.onclick = () => openModal(slot);
+        slotsEl.appendChild(btn);
+      });
+    }
+
+    function openModal(slot) {
+      selectedSlot = slot;
+      selectedInfo.textContent = `${activeDay}, ${slot.num}-navbat (${slot.time})`;
+      patientName.value = "";
+      patientNote.value = "";
+      modalBg.classList.add("open");
+      patientName.focus();
+    }
+
+    function closeModal() { modalBg.classList.remove("open"); }
+
+    function saveBooking() {
+      const name = patientName.value.trim();
+      const note = patientNote.value.trim();
+      if (!name) return alert("Iltimos, ismingizni kiriting!");
+      bookings[`${activeDay}_${selectedSlot.num}`] = { name, note };
+      localStorage.setItem("juramid_bookings_v2", JSON.stringify(bookings));
+      closeModal();
+      renderSlots();
+    }
+
+    renderTabs();
+    renderSlots();
+  </script>
+</body>
+</html>
